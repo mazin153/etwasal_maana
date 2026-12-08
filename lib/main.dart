@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth.dart';
 import 'common.dart';
 import 'home.dart';
+import 'push.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -18,6 +19,7 @@ Future<void> main() async {
   themeMode.value = ThemeMode.values[prefs.getInt('theme') ?? 0];
   final configured = supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty;
   if (configured) await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+  if (configured) await initPush();
   runApp(MazenApp(configured: configured));
 }
 

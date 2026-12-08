@@ -1,10 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'common.dart';
 import 'home.dart';
+import 'media.dart';
+import 'push.dart';
+
+/// The chat on screen, so its notifications are not repeated inside the app.
+String? openChatId;
 
 Future<void> openChat(BuildContext context, Map<String, dynamic> chat) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ChatPage(chat)));
@@ -34,6 +40,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    openChatId = _id;
     WidgetsBinding.instance.addObserver(this);
     final filter = PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: _id);
     _changes = db.channel('chat:$_id');
@@ -62,6 +69,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (openChatId == _id) openChatId = null;
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
     _typingTimer?.cancel();
@@ -123,8 +131,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (_editing != null) {
         await db.from('messages').update({'body': text}).eq('id', _editing!['id'] as String);
       } else {
-        await db.from('messages').insert(
-            {'conversation_id': _id, 'sender_id': myId, 'body': text, 'reply_to': _replyTo?['id']});
+        final row = await db
+            .from('messages')
+            .insert({'conversation_id': _id, 'sender_id': myId, 'body': text, 'reply_to': _replyTo?['id']})
+            .select('id')
+            .single();
+        notifyMessage(row['id'] as String);
       }
     });
     if (!mounted) return;
@@ -138,7 +150,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (ok) _load();
   }
 
-  Future<void> _forward(String body) async {
+  Future<void> _upload(XFile file, String kind) async {
+    setState(() => _sending = true);
+    final ok = await guard(context, () => sendMedia(context, _id, file, kind, replyTo: _replyTo?['id']));
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (ok) _replyTo = null;
+    });
+    if (ok) _load();
+  }
+
+  Future<void> _attach() => guard(context, () async {
+        final picked = await pickAttachment(context);
+        if (picked != null && mounted) await _upload(picked.$1, picked.$2);
+      });
+
+  Future<void> _delete(Map<String, dynamic> m) async {
+    final ok = await guard(
+        context,
+        () => db
+            .from('messages')
+            .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+            .eq('id', m['id'] as String));
+    if (ok && m['media_path'] != null && mounted) {
+      await guard(context, () => db.storage.from('media').remove([m['media_path'] as String]));
+    }
+    _load();
+  }
+
+  Future<void> _forward(Map<String, dynamic> m) async {
     await guard(context, () async {
       final chats = await fetchChats();
       if (!mounted) return;
@@ -154,9 +195,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ]),
       );
       if (target == null) return;
-      await db
-          .from('messages')
-          .insert({'conversation_id': target, 'sender_id': myId, 'body': body, 'forwarded': true});
+      await forwardMessage(m, target);
       if (mounted) toast(context, context.t('تم التحويل', 'Forwarded'));
     });
   }
@@ -182,21 +221,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   if (_editing != null) _input.clear();
                   _editing = null;
                 })),
-            item(Icons.copy, context.t('نسخ', 'Copy'), () => Clipboard.setData(ClipboardData(text: body))),
-            item(Icons.forward, context.t('إعادة توجيه', 'Forward'), () => _forward(body)),
+            if (m['kind'] == 'text')
+              item(Icons.copy, context.t('نسخ', 'Copy'), () => Clipboard.setData(ClipboardData(text: body))),
+            item(Icons.forward, context.t('إعادة توجيه', 'Forward'), () => _forward(m)),
             if (mine) ...[
+              if (m['kind'] == 'text')
               item(Icons.edit, context.t('تعديل', 'Edit'), () => setState(() {
                     _editing = m;
                     _replyTo = null;
                     _input.text = body;
                   })),
-              item(Icons.delete, context.t('حذف للجميع', 'Delete for everyone'), () async {
-                await guard(context, () => db
-                    .from('messages')
-                    .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
-                    .eq('id', m['id'] as String));
-                _load();
-              }),
+              item(Icons.delete, context.t('حذف للجميع', 'Delete for everyone'), () => _delete(m)),
             ],
           ]),
         );
@@ -253,6 +288,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return Icon(reached('last_delivered_at') ? Icons.done_all : Icons.check, size: 16, color: color);
   }
 
+  String _preview(Map<String, dynamic> m) => switch (m['kind']) {
+        'image' => context.t('📷 صورة', '📷 Photo'),
+        'video' => context.t('🎥 فيديو', '🎥 Video'),
+        'audio' => context.t('🎤 رسالة صوتية', '🎤 Voice message'),
+        'file' => '📎 ${m['file_name'] ?? ''}',
+        _ => m['body'] as String,
+      };
+
   Widget _bubble(Map<String, dynamic> m, Map<Object?, Map<String, dynamic>> byId) {
     final mine = m['sender_id'] == myId;
     final deleted = m['deleted_at'] != null;
@@ -282,15 +325,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: Text(
                   quoted == null || quoted['deleted_at'] != null
                       ? context.t('رسالة سابقة', 'Earlier message')
-                      : quoted['body'] as String,
+                      : _preview(quoted),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-            Text(
-              deleted ? context.t('تم حذف هذه الرسالة', 'This message was deleted') : m['body'] as String,
-              style: TextStyle(color: fg, fontStyle: deleted ? FontStyle.italic : null),
-            ),
+            if (!deleted && m['media_path'] != null)
+              MediaContent(m, key: ValueKey(m['media_path']))
+            else
+              Text(
+                deleted ? context.t('تم حذف هذه الرسالة', 'This message was deleted') : m['body'] as String,
+                style: TextStyle(color: fg, fontStyle: deleted ? FontStyle.italic : null),
+              ),
             Row(mainAxisSize: MainAxisSize.min, children: [
               Text(
                 '${shortTime(context, m['created_at'] as String)}'
@@ -355,11 +401,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             ),
                     ),
             ),
+            if (_sending) const LinearProgressIndicator(),
             if (pending != null)
               ListTile(
                 dense: true,
                 leading: Icon(_editing != null ? Icons.edit : Icons.reply),
-                title: Text(pending['body'] as String, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(_preview(pending), maxLines: 1, overflow: TextOverflow.ellipsis),
                 trailing: IconButton(
                   icon: const Icon(Icons.close),
                   onPressed: () => setState(() {
@@ -371,6 +418,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.all(8),
               child: Row(children: [
+                IconButton(onPressed: _sending || _editing != null ? null : _attach, icon: const Icon(Icons.attach_file)),
                 Expanded(
                   child: TextField(
                     controller: _input,
@@ -381,7 +429,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     decoration: InputDecoration(hintText: context.t('اكتب رسالة', 'Message'), counterText: ''),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
+                if (_editing == null) VoiceButton(onRecorded: (file) => _upload(file, 'audio')),
                 IconButton.filled(onPressed: _sending ? null : _send, icon: const Icon(Icons.send)),
               ]),
             ),

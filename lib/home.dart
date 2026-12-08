@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth.dart';
 import 'chat.dart';
 import 'common.dart';
+import 'push.dart';
 
 Future<List<Map<String, dynamic>>> fetchChats() async =>
     List<Map<String, dynamic>>.from(await db.rpc('my_chats') as List);
@@ -17,6 +18,12 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    startPush();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -413,14 +420,20 @@ class _SettingsTabState extends State<SettingsTab> {
         leading: const Icon(Icons.devices),
         title: Text(context.t('تسجيل الخروج من الأجهزة الأخرى', 'Sign out other devices')),
         onTap: () async {
-          final ok = await guard(context, () => db.auth.signOut(scope: SignOutScope.others));
+          final ok = await guard(context, () async {
+            await db.auth.signOut(scope: SignOutScope.others);
+            await dropOtherDevices();
+          });
           if (ok && context.mounted) toast(context, context.t('تم', 'Done'));
         },
       ),
       ListTile(
         leading: const Icon(Icons.logout),
         title: Text(context.t('تسجيل الخروج', 'Sign out')),
-        onTap: () => guard(context, () => db.auth.signOut()),
+        onTap: () => guard(context, () async {
+          await stopPush();
+          await db.auth.signOut();
+        }),
       ),
     ]);
   }

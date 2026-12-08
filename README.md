@@ -14,6 +14,17 @@
 
 Gmail مناسب للتجربة (حدود يومية). للنشر استخدم خدمة بريد بنطاقك.
 
+## المرحلة 2: الوسائط
+SQL Editor: شغّل `supabase/phase2.sql` مرة واحدة (بعد `schema.sql`).
+
+## المرحلة 2: الإشعارات
+1. console.firebase.google.com: أنشئ مشروعًا، وأضف تطبيق Android باسم الحزمة `com.mazen.mazen_chat`.
+2. نزّل `google-services.json` وارفعه إلى جذر المستودع.
+3. Firebase > Project settings > Service accounts > Generate new private key.
+4. Supabase > Edge Functions > Secrets: أضف `FIREBASE_SERVICE_ACCOUNT` وقيمته محتوى ملف المفتاح كاملًا. هذا الملف سري: لا ترفعه إلى GitHub.
+5. Supabase > Edge Functions > Deploy a new function > Via editor: الاسم `notify`، الصق `supabase/functions/notify/index.ts`، وأوقف "Verify JWT" (الدالة تتحقق من المستخدم بنفسها).
+6. أعد البناء من Actions > Build APK > Run workflow.
+
 ## البناء
 ارفع محتوى الملف المضغوط إلى جذر المستودع (مع مجلد `.github`). حمّل APK من Actions > Artifacts.
 كل بناء يوقّع بمفتاح مؤقت مختلف، فاحذف النسخة القديمة قبل تثبيت الجديدة.

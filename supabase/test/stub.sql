@@ -11,5 +11,6 @@ create table realtime.messages (id int);
 alter table realtime.messages enable row level security;
 create function realtime.topic() returns text language sql as $$ select current_setting('test.topic', true) $$;
 create publication supabase_realtime;
-grant usage on schema public, auth to anon, authenticated;
+grant usage on schema public, auth, storage to anon, authenticated;
+grant select, insert, update, delete on storage.objects to authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;

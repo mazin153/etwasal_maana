@@ -10,7 +10,7 @@ jobs:
       - name: Test database permissions
         run: |
           sudo systemctl start postgresql
-          cat supabase/test/stub.sql supabase/schema.sql supabase/test/rls_test.sql | sudo -u postgres psql -v ON_ERROR_STOP=1 -q
+          cat supabase/test/stub.sql supabase/schema.sql supabase/phase2.sql supabase/test/rls_test.sql supabase/test/phase2_test.sql | sudo -u postgres psql -v ON_ERROR_STOP=1 -q
   apk:
     runs-on: ubuntu-24.04
     steps:

@@ -16,6 +16,13 @@ extension Tr on BuildContext {
 
 String errorText(BuildContext c, Object e) {
   final s = e.toString();
+  // A reply from the server is not a connection problem.
+  if (e is AuthException && e.statusCode == '500') {
+    return c.t('خطأ في الخادم. إذا كان أثناء إرسال الرمز فراجع إعدادات SMTP.', 'Server error. If sending a code, check SMTP settings.');
+  }
+  if (s.contains('Maximum size') || s.contains('25 ميجابايت') || s.contains('Payload too large')) {
+    return c.t('الحد الأقصى 25 ميجابايت', 'Maximum size is 25 MB');
+  }
   if (s.contains('SocketException') || s.contains('ClientException') || s.contains('AuthRetryableFetchException')) {
     return c.t('تعذر الاتصال. تحقق من الإنترنت.', 'Connection failed. Check your internet.');
   }
