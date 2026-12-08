@@ -1,0 +1,47 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test database permissions
+        run: |
+          sudo systemctl start postgresql
+          cat supabase/test/stub.sql supabase/schema.sql supabase/phase2.sql supabase/test/rls_test.sql supabase/test/phase2_test.sql | sudo -u postgres psql -v ON_ERROR_STOP=1 -q
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.9
+          cache: true
+      - name: Generate Android project
+        run: |
+          flutter create --platforms=android --org com.mazen --project-name mazen_chat .
+          rm -rf test
+          python3 tool/patch_android.py
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning::SUPABASE secrets are missing, the app will only show the setup screen"
+          fi
+          flutter build apk --release --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mazen-chat-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
