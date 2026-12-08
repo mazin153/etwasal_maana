@@ -1,0 +1,16 @@
+name: mazen_chat
+description: MAZEN CHAT
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.8.0
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  supabase_flutter: ^2.9.0
+  image_picker: ^1.1.2
+  shared_preferences: ^2.3.0
+flutter:
+  uses-material-design: true
