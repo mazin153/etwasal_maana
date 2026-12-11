@@ -2,6 +2,10 @@ name: Import Flutter source into repository root
 
 on:
   workflow_dispatch:
+  push:
+    branches: [prepare-tawasol-1.5]
+    paths:
+      - '.github/workflows/import-source.yml'
 
 permissions:
   contents: write
