@@ -1,0 +1,44 @@
+name: Inspect Tawasol project
+on:
+  push:
+    branches:
+      - prepare-tawasol-1.5
+    paths:
+      - 'tawasol_1.5..zip'
+      - '.github/workflows/inspect-project.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect archive safely
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tawasol
+          unzip -q 'tawasol_1.5..zip' -d /tmp/tawasol
+          echo '=== PROJECT FILES ==='
+          find /tmp/tawasol -maxdepth 4 -type f | sed 's#^/tmp/tawasol/##' | sort | head -250
+          PUBSPEC="$(find /tmp/tawasol -name pubspec.yaml -type f | head -1)"
+          if [ -z "$PUBSPEC" ]; then echo 'ERROR: pubspec.yaml not found'; exit 1; fi
+          ROOT="$(dirname "$PUBSPEC")"
+          echo "=== PROJECT ROOT ==="
+          echo "$ROOT"
+          echo '=== PUBSPEC ==='
+          sed -n '1,220p' "$PUBSPEC"
+          for f in "$ROOT/lib/update.dart" "$ROOT/.github/workflows/build.yml" "$ROOT/android/app/build.gradle" "$ROOT/android/app/build.gradle.kts" "$ROOT/android/key.properties"; do
+            if [ -f "$f" ]; then
+              echo "=== FILE: ${f#$ROOT/} ==="
+              if [[ "$f" == *key.properties ]]; then
+                sed -E 's/^([^=]+)=.*/\1=[REDACTED]/' "$f"
+              else
+                sed -n '1,240p' "$f"
+              fi
+            fi
+          done
+          echo '=== SIGNING REFERENCES (VALUES REDACTED) ==='
+          grep -RInE 'signingConfigs|storeFile|storePassword|keyAlias|keyPassword|applicationId|versionCode|versionName' "$ROOT/android" --include='*.gradle' --include='*.gradle.kts' --include='*.properties' 2>/dev/null | sed -E 's/(storePassword|keyPassword|storeFile|keyAlias)[[:space:]]*=?[[:space:]]*[^ ,;]+/\1=[REDACTED]/g' | head -120 || true
+          echo '=== KEYSTORE FILE PRESENCE (NAMES ONLY) ==='
+          find "$ROOT" -type f \( -name '*.jks' -o -name '*.keystore' \) -printf '%P\n' | head -20
