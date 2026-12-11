@@ -1,0 +1,45 @@
+name: Import Flutter source into repository root
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout preparation branch
+        uses: actions/checkout@v4
+        with:
+          ref: prepare-tawasol-1.5
+          fetch-depth: 0
+
+      - name: Extract and copy project files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "tawasol_1.5..zip"
+          mkdir -p "$RUNNER_TEMP/tawasol-src"
+          unzip -q "tawasol_1.5..zip" -d "$RUNNER_TEMP/tawasol-src"
+          PROJECT_DIR="$RUNNER_TEMP/tawasol-src/tawasol_1.5.0"
+          test -f "$PROJECT_DIR/pubspec.yaml"
+          rsync -a --exclude='.github/' "$PROJECT_DIR/" ./
+          test -f pubspec.yaml
+          test -d lib
+          echo "Project source copied into repository root."
+
+      - name: Commit imported source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "Import Flutter project into repository root"
+            git push origin HEAD:prepare-tawasol-1.5
+          fi
