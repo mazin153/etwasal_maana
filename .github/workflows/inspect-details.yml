@@ -1,0 +1,29 @@
+name: Inspect Android update configuration
+on:
+  push:
+    branches:
+      - prepare-tawasol-1.5
+    paths:
+      - '.github/workflows/inspect-details.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect source configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tawasol
+          unzip -q 'tawasol_1.5..zip' -d /tmp/tawasol
+          ROOT=/tmp/tawasol/tawasol_1.5.0
+          for f in "$ROOT/tool/patch_android.py" "$ROOT/README.md" "$ROOT/lib/main.dart" "$ROOT/lib/common.dart" "$ROOT/supabase/schema.sql" "$ROOT/supabase/phase2.sql"; do
+            if [ -f "$f" ]; then
+              echo "=== FILE: ${f#$ROOT/} ==="
+              sed -n '1,260p' "$f"
+            fi
+          done
+          echo '=== VERSION RPC DEFINITIONS ==='
+          grep -RIn -A24 -B8 'latest_version\|app_versions\|version_code\|download_url' "$ROOT/supabase" --include='*.sql' | head -260 || true
