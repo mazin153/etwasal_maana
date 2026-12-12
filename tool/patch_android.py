@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -10,13 +11,12 @@ p = Path('android/app/src/main/AndroidManifest.xml')
 s = p.read_text(encoding='utf-8')
 for name in ['INTERNET', 'RECORD_AUDIO', 'POST_NOTIFICATIONS', 'ACCESS_COARSE_LOCATION']:
     if f'android.permission.{name}' not in s:
-        s = s.replace('<application', f'<uses-permission android:name="android.permission.{name}"/>\n    <application', 1)
+        s = s.replace('<application', f'<uses-permission android:name="android.permission.{name}"/>\\n    <application', 1)
 s, n = re.subn(r'android:label="[^"]*"', 'android:label="اتواصل معانا" android:allowBackup="false"', s, count=1)
 assert n == 1, 'label not found in manifest'
 p.write_text(s, encoding='utf-8')
 
-# Install the custom MAZEN TECH speech-bubble launcher icon.
-import shutil
+# Install the custom launcher icon.
 icon_source = Path('assets/branding')
 for density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
     target = Path(f'android/app/src/main/res/mipmap-{density}')
@@ -25,7 +25,7 @@ for density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
     shutil.copyfile(source_icon, target / 'ic_launcher.png')
     shutil.copyfile(source_icon, target / 'ic_launcher_round.png')
 
-# Same string resources the google-services Gradle plugin would generate.
+# Generate Firebase resources when the matching Android config is present.
 config = Path('google-services.json')
 if not config.exists():
     print('::warning::google-services.json is missing, notifications are disabled')
@@ -43,12 +43,16 @@ else:
     }
     out = Path('android/app/src/main/res/values/firebase.xml')
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text('<resources>\n' + ''.join(
-        f'    <string name="{k}" translatable="false">{escape(v)}</string>\n' for k, v in values.items())
-        + '</resources>\n', encoding='utf-8')
+    out.write_text('<resources>\\n' + ''.join(
+        f'    <string name="{k}" translatable="false">{escape(v)}</string>\\n' for k, v in values.items())
+        + '</resources>\\n', encoding='utf-8')
 
-# Fixed release signing key (so updates install over the old app).
+# Configure the persistent release key so future APKs can update the installed app.
 if os.environ.get('KS_PATH'):
+    required = ['KS_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD']
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise SystemExit('Missing signing environment variables: ' + ', '.join(missing))
     gradle = Path('android/app/build.gradle.kts')
     g = gradle.read_text(encoding='utf-8')
     assert 'signingConfigs.getByName("debug")' in g and 'buildTypes {' in g, 'unexpected build.gradle.kts'
@@ -56,8 +60,8 @@ if os.environ.get('KS_PATH'):
         create("release") {
             storeFile = file(System.getenv("KS_PATH"))
             storePassword = System.getenv("KS_PASSWORD")
-            keyAlias = "release"
-            keyPassword = System.getenv("KS_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
         }
     }
     buildTypes {""", 1)
