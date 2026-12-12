@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>لوحة المطوّر – اتواصل معانا</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+nav button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer}
+nav button.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.stat{text-align:center}.stat b{display:block;font-size:1.9rem}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+#map{height:420px;border-radius:12px;border:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row input{flex:1;min-width:160px}
+.hide{display:none!important}
+.top{display:flex;justify-content:space-between;align-items:center;padding:14px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top"><h2 style="margin:0">لوحة المطوّر</h2><button class="btn ghost hide" id="out">تسجيل الخروج</button></div>
+
+<div id="login" class="card" style="max-width:420px;margin:40px auto">
+  <p class="muted">سجّل الدخول ببريدك. سيصلك رمز تحقق.</p>
+  <label for="em">البريد الإلكتروني</label><input id="em" type="email" dir="ltr" autocomplete="email">
+  <div id="codeBox" class="hide"><label for="code">رمز التحقق</label><input id="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code"></div>
+  <p id="lmsg" class="err" role="alert"></p>
+  <button class="btn" id="go">إرسال الرمز</button>
+</div>
+
+<div id="app" class="hide">
+  <nav id="tabs"></nav>
+  <p id="msg" role="status"></p>
+
+  <section id="t-overview"><div class="grid" id="stats"></div>
+    <p class="muted">الإحصائيات أعداد فقط؛ لا يعرض اللوح محتوى أي رسالة.</p></section>
+
+  <section id="t-online" class="hide">
+    <p class="muted">المستخدمون المتصلون الآن بالتطبيق (يتحدّث تلقائيًا). <span id="onlineCount"></span></p>
+    <div class="card tbl"><table id="ot"></table></div></section>
+
+  <section id="t-devices" class="hide">
+    <div class="row"><input id="dq" placeholder="بحث: اسم، بريد، شركة، موديل"><button class="btn" id="dgo">بحث</button></div>
+    <div class="card tbl" style="margin-top:12px"><table id="dt"></table></div></section>
+
+  <section id="t-users" class="hide">
+    <div class="row"><input id="uq" placeholder="بحث: اسم، اسم مستخدم، بريد"><button class="btn" id="ugo">بحث</button></div>
+    <div class="card tbl" style="margin-top:12px"><table id="ut"></table></div></section>
+
+  <section id="t-map" class="hide">
+    <p class="muted">مواقع تقريبية (نحو 1 كم) للمستخدمين الذين وافقوا على المشاركة فقط. <span id="mapCount"></span></p>
+    <div id="map"></div></section>
+
+  <section id="t-versions" class="hide">
+    <div class="card"><h3>نشر إصدار</h3>
+      <div class="grid">
+        <div><label for="vc">رقم الإصدار (version code)</label><input id="vc" type="number" min="1" dir="ltr"></div>
+        <div><label for="vn">اسم الإصدار</label><input id="vn" dir="ltr" placeholder="1.5.0"></div>
+      </div>
+      <label for="vu">رابط التحميل (https)</label><input id="vu" dir="ltr" placeholder="https://...">
+      <label for="vt">ما الجديد</label><textarea id="vt" rows="4" maxlength="1000"></textarea>
+      <label><input id="vm" type="checkbox" style="width:auto"> تحديث إجباري</label>
+      <p class="muted">يجب أن يطابق ملف التحديث اسم الحزمة والتوقيع، وأن يكون رقم الإصدار أكبر من المثبّت.</p>
+      <button class="btn" id="vpub">نشر</button></div>
+    <div class="card tbl" style="margin-top:12px"><table id="vt2"></table></div></section>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js"></script>
+<script>
+const S = window.SITE;
+const sb = supabase.createClient(S.SUPABASE_URL, S.SUPABASE_ANON_KEY);
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const fmt = (t) => t ? new Date(t).toLocaleString('ar') : '—';
+const say = (t, bad) => { const m = $('msg'); m.textContent = t || ''; m.className = bad ? 'err' : 'okmsg'; };
+const fail = (e) => say(/not_allowed/.test(e?.message || '') ? 'هذا الحساب ليس مطوّرًا.' : 'تعذر تنفيذ العملية: ' + (e?.message || e), true);
+// كل نص قادم من المستخدمين يُعرض عبر textContent فقط (لا innerHTML) لمنع XSS.
+function fill(table, heads, rows) {
+  table.replaceChildren();
+  const tr = el('tr'); heads.forEach((h) => tr.append(el('th', h))); table.append(el('thead')).append(tr);
+  const tb = el('tbody');
+  if (!rows.length) { const r = el('tr'); const c = el('td', 'لا توجد بيانات'); c.colSpan = heads.length; r.append(c); tb.append(r); }
+  rows.forEach((cells) => { const r = el('tr'); cells.forEach((c) => r.append(c instanceof Node ? c : el('td', c == null || c === '' ? '—' : String(c)))); tb.append(r); });
+  table.append(tb);
+}
+const TABS = [['overview', 'نظرة عامة'], ['online', 'متصل الآن'], ['devices', 'الأجهزة'], ['users', 'المستخدمون'], ['map', 'الخريطة'], ['versions', 'الإصدارات']];
+let tab = 'overview', map = null, layer = null;
+TABS.forEach(([k, n]) => { const b = el('button', n); b.dataset.k = k; b.onclick = () => show(k); $('tabs').append(b); });
+function show(k) {
+  tab = k; say('');
+  TABS.forEach(([x]) => $('t-' + x).classList.toggle('hide', x !== k));
+  [...$('tabs').children].forEach((b) => b.classList.toggle('on', b.dataset.k === k));
+  ({ overview: loadStats, online: loadOnline, devices: loadDevices, users: loadUsers, map: loadMap, versions: loadVersions })[k]();
+}
+async function rpc(name, args) { const { data, error } = await sb.rpc(name, args); if (error) throw error; return data; }
+
+async function loadStats() {
+  try {
+    const s = await rpc('admin_stats');
+    const items = [['المستخدمون المسجلون', s.users], ['الأجهزة المتصلة', s.devices], ['نشطون يوميًا', s.dau], ['نشطون أسبوعيًا', s.wau],
+      ['نشطون شهريًا', s.mau], ['المجموعات', s.groups], ['رسائل آخر 24 ساعة', s.messages_today], ['مواقع مشاركة', s.shared_locations], ['بلاغات مفتوحة', s.open_reports]];
+    $('stats').replaceChildren(...items.map(([l, v]) => { const c = el('div', null, 'card stat'); c.append(el('b', v), el('span', l, 'muted')); return c; }));
+  } catch (e) { fail(e); }
+}
+let presenceCh = null;
+function startOnlinePresence() {
+  if (presenceCh) return;
+  presenceCh = sb.channel('presence:online');
+  presenceCh.on('presence', { event: 'sync' }, () => { if (tab === 'online') renderOnline(); }).subscribe();
+}
+function renderOnline() {
+  const state = presenceCh ? presenceCh.presenceState() : {};
+  const seen = new Map();
+  Object.values(state).flat().forEach((p) => seen.set(p.user_id, p.name || p.user_id));
+  $('onlineCount').textContent = '(' + seen.size + ')';
+  fill($('ot'), ['المستخدم'], [...seen.values()].map((n) => [n]));
+}
+async function loadOnline() { startOnlinePresence(); renderOnline(); }
+async function loadDevices() {
+  try {
+    const rows = await rpc('admin_devices', { q: $('dq').value, lim: 200 });
+    fill($('dt'), ['المستخدم', 'البريد', 'الشركة', 'الموديل', 'أندرويد', 'التطبيق', 'أول اتصال', 'آخر اتصال'],
+      rows.map((r) => [r.display_name + ' @' + r.username, r.email, r.manufacturer, r.model, r.os_version, r.app_version, fmt(r.first_seen), fmt(r.last_seen)]));
+  } catch (e) { fail(e); }
+}
+async function loadUsers() {
+  try {
+    const rows = await rpc('admin_users', { q: $('uq').value, lim: 200 });
+    fill($('ut'), ['الاسم', 'اسم المستخدم', 'البريد', 'التسجيل', 'آخر اتصال', 'الأجهزة'],
+      rows.map((r) => [r.display_name, '@' + r.username, r.email, fmt(r.created_at), fmt(r.last_seen), r.devices]));
+  } catch (e) { fail(e); }
+}
+async function loadMap() {
+  try {
+    const rows = await rpc('admin_locations');
+    if (!map) { map = L.map('map').setView([15.6, 32.5], 5);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map); }
+    if (layer) layer.remove();
+    layer = L.layerGroup().addTo(map);
+    rows.forEach((r) => L.circleMarker([Number(r.lat), Number(r.lon)], { radius: 7 }).bindPopup(el('span', r.display_name)).addTo(layer));
+    $('mapCount').textContent = '(' + rows.length + ')';
+    setTimeout(() => map.invalidateSize(), 50);
+    if (rows.length) map.fitBounds(rows.map((r) => [Number(r.lat), Number(r.lon)]), { maxZoom: 9, padding: [30, 30] });
+  } catch (e) { fail(e); }
+}
+async function loadVersions() {
+  try {
+    const rows = await rpc('admin_versions');
+    fill($('vt2'), ['الكود', 'الإصدار', 'إجباري', 'نُشر', 'أُعلن', 'إجراءات'], rows.map((r) => {
+      const td = el('td'); const a = el('button', 'إشعار المستخدمين', 'btn ghost'); a.onclick = () => announce(r);
+      const d = el('button', 'حذف', 'btn danger'); d.style.marginInlineStart = '6px'; d.onclick = () => del(r); td.append(a, d);
+      return [r.version_code, r.version_name, r.mandatory ? 'نعم' : 'لا', fmt(r.created_at), fmt(r.announced_at), td];
+    }));
+  } catch (e) { fail(e); }
+}
+async function announce(r) {
+  if (!confirm('إرسال إشعار تحديث ' + r.version_name + ' لكل المستخدمين؟')) return;
+  try {
+    const { data, error } = await sb.functions.invoke('announce', { body: { version_code: r.version_code } });
+    if (error) throw error;
+    say('تم الإرسال إلى ' + data.sent + ' جهاز.'); loadVersions();
+  } catch (e) { say('تعذر إرسال الإشعار. تأكد من نشر وظيفة announce.', true); }
+}
+async function del(r) {
+  if (!confirm('حذف الإصدار ' + r.version_name + '؟')) return;
+  try { await rpc('admin_delete_version', { p_id: r.id }); loadVersions(); } catch (e) { fail(e); }
+}
+$('vpub').onclick = async () => {
+  const code = parseInt($('vc').value, 10);
+  if (!(code > 0) || !$('vn').value.trim() || !/^https:\/\//.test($('vu').value.trim())) return say('أكمل الرقم والاسم، ورابط التحميل يجب أن يبدأ بـ https://', true);
+  try {
+    await rpc('admin_publish_version', { p_code: code, p_name: $('vn').value, p_notes: $('vt').value, p_url: $('vu').value, p_mandatory: $('vm').checked });
+    say('تم النشر.'); loadVersions();
+  } catch (e) { fail(e); }
+};
+$('dgo').onclick = loadDevices; $('ugo').onclick = loadUsers;
+$('dq').onkeydown = (e) => e.key === 'Enter' && loadDevices(); $('uq').onkeydown = (e) => e.key === 'Enter' && loadUsers();
+
+// تسجيل الدخول
+let step = 0;
+$('go').onclick = async () => {
+  const m = $('lmsg'); m.textContent = ''; $('go').disabled = true;
+  try {
+    if (step === 0) {
+      const { error } = await sb.auth.signInWithOtp({ email: $('em').value.trim(), options: { shouldCreateUser: false } });
+      if (error) throw error;
+      step = 1; $('codeBox').classList.remove('hide'); $('go').textContent = 'دخول'; m.className = 'okmsg'; m.textContent = 'تم إرسال الرمز إلى بريدك.';
+    } else {
+      const { error } = await sb.auth.verifyOtp({ email: $('em').value.trim(), token: $('code').value.trim(), type: 'email' });
+      if (error) throw error;
+      enter();
+    }
+  } catch (e) { m.className = 'err'; m.textContent = 'تعذر الدخول: ' + (e.message || e); }
+  finally { $('go').disabled = false; }
+};
+function enter() { $('login').classList.add('hide'); $('app').classList.remove('hide'); $('out').classList.remove('hide'); show('overview'); }
+$('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+sb.auth.getSession().then(({ data }) => { if (data.session) enter(); });
+</script>
+</body>
+</html>

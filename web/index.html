@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>اتواصل معانا – تحميل التطبيق</title>
+<meta name="description" content="اتواصل معانا: أقرب .. أسهل .. أمتع. حمّل التطبيق لأندرويد.">
+<link rel="stylesheet" href="style.css">
+<style>
+header.hero{padding:56px 0 36px;text-align:center}
+header.hero h1{font-size:clamp(2rem,6vw,3rem)}
+.tag{font-size:1.2rem;color:var(--muted);margin-bottom:22px}
+section{padding:28px 0}
+.feat{display:flex;gap:12px;align-items:flex-start}.feat .i{font-size:1.7rem}
+.dev{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.dev img{width:140px;height:140px;border-radius:50%;object-fit:cover;border:3px solid var(--line)}
+.dev .t{flex:1;min-width:240px}
+footer{padding:28px 0;text-align:center;color:var(--muted)}
+pre.notes{white-space:pre-wrap;font:inherit;margin:8px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <h1 id="appName"></h1>
+  <p class="tag" id="tagline"></p>
+  <div id="dl"><p class="muted">جارٍ تحميل معلومات الإصدار…</p></div>
+</header>
+
+<section><h2>المميزات</h2><div class="grid" id="features"></div></section>
+
+<section id="about"><h2>عن مطوّر التطبيق</h2>
+  <div class="card dev">
+    <img id="devPhoto" alt="صورة المطوّر" width="140" height="140">
+    <div class="t">
+      <h3 id="devName"></h3>
+      <p class="muted" id="devRole"></p>
+      <p id="devBio"></p>
+      <h3>رؤيتي</h3><p id="devVision"></p>
+      <h3>أهدافي</h3><ul id="devGoals"></ul>
+      <h3>مشاريعي التقنية</h3><ul id="devProjects"></ul>
+    </div>
+  </div>
+</section>
+<footer id="foot"></footer>
+</div>
+<script src="config.js"></script>
+<script>
+const S = window.SITE, D = S.DEVELOPER;
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+$('appName').textContent = S.APP_NAME; $('tagline').textContent = S.TAGLINE;
+for (const [icon, title, text] of S.FEATURES) {
+  const c = el('div', null, 'card feat'); c.append(el('div', icon, 'i'));
+  const b = el('div'); b.append(el('strong', title), el('div', text, 'muted')); c.append(b); $('features').append(c);
+}
+$('devPhoto').src = D.photo; $('devName').textContent = D.name; $('devRole').textContent = D.role;
+$('devBio').textContent = D.bio; $('devVision').textContent = D.vision;
+D.goals.forEach((g) => $('devGoals').append(el('li', g)));
+D.projects.forEach(([n, d]) => { const li = el('li'); li.append(el('strong', n), document.createTextNode(' – ' + d)); $('devProjects').append(li); });
+$('foot').textContent = '© ' + new Date().getFullYear() + ' ' + D.name;
+
+(async () => {
+  const box = $('dl'); box.textContent = '';
+  try {
+    const r = await fetch(S.SUPABASE_URL + '/rest/v1/rpc/latest_version', {
+      method: 'POST', headers: { apikey: S.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: '{}' });
+    if (!r.ok) throw new Error(r.status);
+    const rows = await r.json();
+    if (!rows.length) { box.append(el('p', 'لم يُنشر إصدار بعد.', 'muted')); return; }
+    const v = rows[0];
+    const a = el('a', 'تحميل الإصدار ' + v.version_name, 'btn'); a.href = v.download_url; a.rel = 'noopener';
+    box.append(a);
+    if (v.notes) { const c = el('div', null, 'card'); c.style.cssText = 'max-width:520px;margin:18px auto 0;text-align:right';
+      c.append(el('strong', 'ما الجديد'), el('pre', v.notes, 'notes')); box.append(c); }
+    box.append(el('p', 'لأجهزة أندرويد. قد تحتاج السماح بالتثبيت من هذا المصدر.', 'muted'));
+  } catch (e) {
+    box.append(el('p', 'تعذر تحميل معلومات الإصدار. تحقق من الاتصال وأعد المحاولة.', 'err'));
+  }
+})();
+</script>
+</body>
+</html>
